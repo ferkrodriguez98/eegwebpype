@@ -1,4 +1,4 @@
-"""Auto-detected montage on load + setup suggestions endpoint."""
+"""Fresh sessions + setup suggestions endpoint."""
 
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false, reportUnknownVariableType=false
 
@@ -71,16 +71,15 @@ def make_client() -> TestClient:
     return TestClient(app)
 
 
-def test_load_auto_applies_montage_when_channels_match(synthetic_bdf: Path) -> None:
-    """Channel names matching standard_1020 should auto-add a set_montage event."""
+def test_fresh_session_starts_raw(synthetic_bdf: Path) -> None:
+    """A new session only has the load event, even when a montage is detected."""
     client = make_client()
     client.post("/api/workspace/scan")
     r = client.get("/api/sessions/TEST01_D1")
     assert r.status_code == 200, r.text
     body = r.json()
     ops = [ev["op"] for ev in body["events"]]
-    assert ops[0] == "load"
-    assert "set_montage" in ops, f"expected auto set_montage, got {ops}"
+    assert ops == ["load"]
 
 
 def test_setup_endpoint_reports_detected_montage(synthetic_bdf: Path) -> None:
@@ -90,7 +89,7 @@ def test_setup_endpoint_reports_detected_montage(synthetic_bdf: Path) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["detected_montage"] is not None
-    assert body["montage_already_applied"] is True
+    assert body["montage_already_applied"] is False
     # 256 Hz fixture is below the resample threshold.
     assert body["suggested_sfreq"] is None
     assert body["sfreq_already_resampled"] is False

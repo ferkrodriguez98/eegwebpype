@@ -9,8 +9,6 @@ be added here once it exists; for now this is quality-control + spectrum.
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -186,7 +184,7 @@ def _band_power_db(sid: str) -> dict[str, float] | None:
     return out
 
 
-def _alpha_snr_db(sid: str) -> float | None:
+def alpha_snr_db(sid: str) -> float | None:
     """Alpha-peak SNR (dB) for one session. Best-effort wrapper around
     `alpha_peak_snr_db` that swallows replay errors → None."""
     try:
@@ -229,11 +227,13 @@ def _build_warnings(s1: SessionSummary, s2: SessionSummary) -> list[str]:
         w.append(f"Different sampling rate: D1 {s1.sfreq} Hz vs D2 {s2.sfreq} Hz")
     if s1.n_channels != s2.n_channels:
         w.append(f"Different channel count: D1 {s1.n_channels} vs D2 {s2.n_channels}")
-    for label, a, b in (("dropped external (EXG)", s1.dropped_external, s2.dropped_external),
-                        ("resampled", s1.resampled, s2.resampled),
-                        ("ICA applied", s1.ica_applied, s2.ica_applied),
-                        ("interpolated", s1.interpolated, s2.interpolated),
-                        ("epoched", s1.epoched, s2.epoched)):
+    for label, a, b in (
+        ("dropped external (EXG)", s1.dropped_external, s2.dropped_external),
+        ("resampled", s1.resampled, s2.resampled),
+        ("ICA applied", s1.ica_applied, s2.ica_applied),
+        ("interpolated", s1.interpolated, s2.interpolated),
+        ("epoched", s1.epoched, s2.epoched),
+    ):
         if a != b:
             only = "D1" if a else "D2"
             w.append(f"Only {only} has step: {label}")
@@ -280,8 +280,8 @@ def get_compare(subject: str) -> CompareResponse:
         for band in BANDS
     ]
 
-    snr_d1 = _alpha_snr_db(d1_id) if d1_id else None
-    snr_d2 = _alpha_snr_db(d2_id) if d2_id else None
+    snr_d1 = alpha_snr_db(d1_id) if d1_id else None
+    snr_d2 = alpha_snr_db(d2_id) if d2_id else None
     snr = SnrCompare(
         d1_db=snr_d1,
         d2_db=snr_d2,

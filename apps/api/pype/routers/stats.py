@@ -25,7 +25,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 from scipy import stats
 
-from pype.routers.compare import _alpha_snr_db
+from pype.routers.compare import alpha_snr_db
 from pype.services.connectivity import (
     BANDS,
     CONNECTIVITY_METRICS,
@@ -211,8 +211,8 @@ def snr_retest(cohort: str | None = None) -> SnrRetest:
         if not (has_clean_export(d1_id) and has_clean_export(d2_id)):
             excluded.append(subject)
             continue
-        snr1 = _alpha_snr_db(d1_id)
-        snr2 = _alpha_snr_db(d2_id)
+        snr1 = alpha_snr_db(d1_id)
+        snr2 = alpha_snr_db(d2_id)
         if snr1 is None or snr2 is None:
             excluded.append(subject)
             continue
@@ -248,9 +248,10 @@ def snr_retest(cohort: str | None = None) -> SnrRetest:
     out.icc = _icc_2_1(d1, d2)
 
     if n >= 3 and out.sd_diff and out.sd_diff > 0:
-        t_res = stats.ttest_rel(d2, d1)
-        out.t = float(t_res.statistic)
-        out.p_value = float(t_res.pvalue)
+        ttest_rel: Any = stats.ttest_rel  # pyright: ignore[reportUnknownMemberType]
+        t_stat, p_value = ttest_rel(d2, d1)
+        out.t = float(t_stat)
+        out.p_value = float(p_value)
         out.dof = n - 1
         out.cohens_d = float(out.mean_diff / out.sd_diff)
         out.significant = out.p_value < 0.05
@@ -553,7 +554,7 @@ def connectivity_diagnostics(cohort: str | None = None) -> ConnDiagnostics:
         if e1.std() == 0 or e2.std() == 0:
             continue
         r = float(np.corrcoef(e1, e2)[0, 1])
-        snrs = [s for s in (_alpha_snr_db(d1_id), _alpha_snr_db(d2_id)) if s is not None]
+        snrs = [s for s in (alpha_snr_db(d1_id), alpha_snr_db(d2_id)) if s is not None]
         rows.append(
             SubjectDiag(
                 subject=subject,
