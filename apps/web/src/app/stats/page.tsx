@@ -5,12 +5,20 @@ import type { ConnRetest, MstRetest, SnrRetest } from "@eegwebpype/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, Sigma } from "lucide-react";
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 export default function StatsPage() {
+  const cohorts = useQuery({ queryKey: ["cohorts"], queryFn: () => api.cohorts() });
+  const [picked, setPicked] = useState<string | null>(null);
+  const names = cohorts.data?.map((c) => c.name) ?? [];
+  const cohort = picked ?? (names.includes("main") ? "main" : names[0]) ?? null;
+  // Only the pre/post groups share a cap, so only those can be pooled.
+  const groups = names.filter((n) => n !== "main");
+  const options = groups.length > 1 ? [...names, groups.join("+")] : names;
   const q = useQuery({
-    queryKey: ["snr-retest"],
-    queryFn: () => api.snrRetest(),
+    queryKey: ["snr-retest", cohort],
+    queryFn: () => api.snrRetest(cohort ?? ""),
+    enabled: cohort !== null,
     retry: false,
   });
   return (
@@ -23,6 +31,25 @@ export default function StatsPage() {
           <Sigma size={20} className="text-zinc-400" />
           <h1 className="font-mono text-xl">cohort test-retest stats</h1>
         </div>
+        {options.length > 1 && (
+          <div className="mt-3 flex gap-2">
+            {options.map((name) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => setPicked(name)}
+                aria-pressed={name === cohort}
+                className={`rounded border px-3 py-1 font-mono text-xs ${
+                  name === cohort
+                    ? "border-emerald-700 bg-emerald-950 text-emerald-300"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:bg-zinc-800"
+                }`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
 
       {q.isError && (
@@ -33,7 +60,7 @@ export default function StatsPage() {
 
       {q.data && <SnrRetestPanel data={q.data} />}
 
-      <ConnectivitySection />
+      {cohort !== null && <ConnectivitySection cohort={cohort} />}
     </main>
   );
 }
@@ -43,16 +70,16 @@ export default function StatsPage() {
  * with a button + live progress bar and shows the ICC table from whatever is
  * cached so far. The sweep is resumable — closing the tab or sleeping the
  * machine just pauses it; pressing compute again continues. */
-function ConnectivitySection() {
+function ConnectivitySection({ cohort }: { cohort: string }) {
   const qc = useQueryClient();
   const conn = useQuery({
-    queryKey: ["connectivity-retest"],
-    queryFn: () => api.connectivityRetest(),
+    queryKey: ["connectivity-retest", cohort],
+    queryFn: () => api.connectivityRetest(cohort),
     retry: false,
   });
   const mst = useQuery({
-    queryKey: ["connectivity-mst-retest"],
-    queryFn: () => api.connectivityMstRetest(),
+    queryKey: ["connectivity-mst-retest", cohort],
+    queryFn: () => api.connectivityMstRetest(cohort),
     retry: false,
   });
   const progress = useQuery({

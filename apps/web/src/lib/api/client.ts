@@ -1,6 +1,7 @@
 import type {
   BatchRecipe,
   BatchRunResult,
+  Cohort,
   CompareResponse,
   ConnPrecomputeStarted,
   ConnProgress,
@@ -129,11 +130,15 @@ export const api = {
     get<EpochsMatrix>(`/api/sessions/${id}/epochs?length=${length}`),
   exportSession: (id: string) => post<ExportResult>(`/api/sessions/${id}/export`),
   compare: (subject: string) => get<CompareResponse>(`/api/compare/${subject}`),
-  snrRetest: () => get<SnrRetest>("/api/stats/snr-retest"),
-  connectivityRetest: () => get<ConnRetest>("/api/stats/connectivity-retest"),
+  cohorts: () => get<Cohort[]>("/api/stats/cohorts"),
+  snrRetest: (cohort: string) =>
+    get<SnrRetest>(`/api/stats/snr-retest?cohort=${encodeURIComponent(cohort)}`),
+  connectivityRetest: (cohort: string) =>
+    get<ConnRetest>(`/api/stats/connectivity-retest?cohort=${encodeURIComponent(cohort)}`),
   connectivityPrecompute: () => post<ConnPrecomputeStarted>("/api/stats/connectivity-precompute"),
   connectivityProgress: () => get<ConnProgress>("/api/stats/connectivity-progress"),
-  connectivityMstRetest: () => get<MstRetest>("/api/stats/connectivity-mst-retest"),
+  connectivityMstRetest: (cohort: string) =>
+    get<MstRetest>(`/api/stats/connectivity-mst-retest?cohort=${encodeURIComponent(cohort)}`),
   runBatch: (session_ids: string[], recipe: BatchRecipe) =>
     post<BatchRunResult>("/api/batch/run", { session_ids, recipe }),
   setupSuggestions: (id: string) => get<SetupSuggestions>(`/api/sessions/${id}/setup`),

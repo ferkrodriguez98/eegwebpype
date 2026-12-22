@@ -14,7 +14,11 @@ from pype.config import (
     load_external_roots,
 )
 from pype.schemas.session import SessionRef, Workspace
-from pype.services.mne_engine import parse_filename
+from pype.services.mne_engine import (
+    RECORDING_SUFFIXES,
+    identify_recording,
+    missing_companions,
+)
 
 
 def session_id(subject: str, session: str) -> str:
@@ -47,9 +51,10 @@ def save_workspace(ws: Workspace) -> None:
 
 
 def scan_sources(extra_root: Path | None = None) -> Workspace:
-    """Scan SOURCES_DIR + configured external roots for .bdf/.fif files.
+    """Scan SOURCES_DIR + configured external roots for recordings.
 
-    Registers a SessionRef for each `{SUBJ}_..._{D1|D2}_*.bdf` file found.
+    Registers a SessionRef for each file `identify_recording` recognizes.
+    BrainVision headers whose data file is missing are listed in `skipped`.
     External roots are read-only — files there are referenced in place,
     never copied or modified.
     Preserves status of existing entries.
@@ -58,6 +63,7 @@ def scan_sources(extra_root: Path | None = None) -> Workspace:
     existing = {s.id: s for s in load_workspace().sessions}
 
     discovered: dict[str, SessionRef] = {}
+    skipped: list[str] = []
     roots: list[Path] = [SOURCES_DIR, *load_external_roots()]
     if extra_root:
         roots.append(extra_root)
@@ -68,25 +74,29 @@ def scan_sources(extra_root: Path | None = None) -> Workspace:
         for fp in sorted(root.rglob("*")):
             if not fp.is_file():
                 continue
-            if fp.suffix.lower() not in (".bdf", ".fif"):
+            if fp.suffix.lower() not in RECORDING_SUFFIXES:
                 continue
-            parsed = parse_filename(fp.name)
-            if parsed is None:
+            rec = identify_recording(fp)
+            if rec is None:
                 continue
-            subject, session = parsed
-            sid = session_id(subject, session)
+            sid = session_id(rec.subject, rec.session)
+            missing = missing_companions(fp)
+            if missing:
+                skipped.append(f"{sid}: missing {', '.join(missing)}")
+                continue
             prev = existing.get(sid)
             discovered[sid] = SessionRef(
                 id=sid,
-                subject=subject,
-                session=session,  # type: ignore[arg-type]
+                subject=rec.subject,
+                session=rec.session,  # type: ignore[arg-type]
                 status=prev.status if prev else "raw",
                 last_opened=prev.last_opened if prev else None,
                 source_file=str(fp),
+                cohort=rec.cohort,
             )
 
     sessions = sorted(discovered.values(), key=lambda s: s.id)
-    ws = Workspace(data_root=str(SOURCES_DIR), sessions=sessions)
+    ws = Workspace(data_root=str(SOURCES_DIR), sessions=sessions, skipped=skipped)
     save_workspace(ws)
     return ws
 

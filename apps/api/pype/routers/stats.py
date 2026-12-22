@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 from scipy import stats
 
@@ -33,6 +33,7 @@ from pype.services.connectivity import (
     is_session_cached,
     read_cached_connectivity,
 )
+from pype.services.mne_engine import DEFAULT_COHORT
 from pype.services.workspace import has_clean_export, load_workspace, session_id
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
@@ -152,12 +153,50 @@ def _interpret(res: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-@router.get("/snr-retest", response_model=SnrRetest)
-def snr_retest() -> SnrRetest:
-    ws = load_workspace()
+class Cohort(BaseModel):
+    name: str
+    n_paired: int  # subjects with both sessions on disk
+
+
+def _sessions_by_subject(cohort: str | None) -> dict[str, set[str]]:
+    """Sessions per subject for one cohort, or several joined with "+".
+
+    Without a cohort, falls back to the default one (or the first available).
+    Cohorts are never pooled implicitly: caps differ between them, so their
+    edge vectors have different lengths and meanings."""
+    sessions = load_workspace().sessions
+    available = {s.cohort for s in sessions}
+    if cohort is not None:
+        wanted = set(cohort.split("+"))
+        unknown = wanted - available
+        if unknown:
+            raise HTTPException(status_code=404, detail=f"unknown cohort: {sorted(unknown)}")
+    elif DEFAULT_COHORT in available:
+        wanted = {DEFAULT_COHORT}
+    else:
+        wanted = set(sorted(available)[:1])
     subjects: dict[str, set[str]] = {}
-    for s in ws.sessions:
-        subjects.setdefault(s.subject, set()).add(s.session)
+    for s in sessions:
+        if s.cohort in wanted:
+            subjects.setdefault(s.subject, set()).add(s.session)
+    return subjects
+
+
+@router.get("/cohorts", response_model=list[Cohort])
+def cohorts() -> list[Cohort]:
+    names = sorted({s.cohort for s in load_workspace().sessions})
+    return [
+        Cohort(
+            name=name,
+            n_paired=sum({"D1", "D2"} <= x for x in _sessions_by_subject(name).values()),
+        )
+        for name in names
+    ]
+
+
+@router.get("/snr-retest", response_model=SnrRetest)
+def snr_retest(cohort: str | None = None) -> SnrRetest:
+    subjects = _sessions_by_subject(cohort)
 
     pairs: list[SubjectPair] = []
     excluded: list[str] = []
@@ -267,11 +306,8 @@ def _matrix_r(d1: np.ndarray, d2: np.ndarray) -> float | None:
 
 
 @router.get("/connectivity-retest", response_model=ConnRetest)
-def connectivity_retest() -> ConnRetest:
-    ws = load_workspace()
-    subjects: dict[str, set[str]] = {}
-    for s in ws.sessions:
-        subjects.setdefault(s.subject, set()).add(s.session)
+def connectivity_retest(cohort: str | None = None) -> ConnRetest:
+    subjects = _sessions_by_subject(cohort)
 
     # Gather edge vectors per metric/band: edges[metric][band] -> list of
     # (d1_vec, d2_vec) per subject. One disk-cached read per session.
@@ -400,11 +436,8 @@ class MstRetest(BaseModel):
 
 
 @router.get("/connectivity-mst-retest", response_model=MstRetest)
-def connectivity_mst_retest() -> MstRetest:
-    ws = load_workspace()
-    subjects: dict[str, set[str]] = {}
-    for s in ws.sessions:
-        subjects.setdefault(s.subject, set()).add(s.session)
+def connectivity_mst_retest(cohort: str | None = None) -> MstRetest:
+    subjects = _sessions_by_subject(cohort)
 
     # mst[metric][band][feature] -> list of (d1, d2) scalars per subject.
     mst: dict[str, dict[str, dict[str, list[tuple[float, float]]]]] = {
@@ -503,11 +536,8 @@ class ConnDiagnostics(BaseModel):
 
 
 @router.get("/connectivity-diagnostics", response_model=ConnDiagnostics)
-def connectivity_diagnostics() -> ConnDiagnostics:
-    ws = load_workspace()
-    subjects: dict[str, set[str]] = {}
-    for s in ws.sessions:
-        subjects.setdefault(s.subject, set()).add(s.session)
+def connectivity_diagnostics(cohort: str | None = None) -> ConnDiagnostics:
+    subjects = _sessions_by_subject(cohort)
 
     rows: list[SubjectDiag] = []
     for subject in sorted(subjects):
@@ -592,11 +622,8 @@ class SpatialReliability(BaseModel):
 
 
 @router.get("/connectivity-spatial", response_model=SpatialReliability)
-def connectivity_spatial() -> SpatialReliability:
-    ws = load_workspace()
-    subjects: dict[str, set[str]] = {}
-    for s in ws.sessions:
-        subjects.setdefault(s.subject, set()).add(s.session)
+def connectivity_spatial(cohort: str | None = None) -> SpatialReliability:
+    subjects = _sessions_by_subject(cohort)
 
     d1_rows: list[list[float]] = []
     d2_rows: list[list[float]] = []

@@ -28,7 +28,7 @@ ICA with optional ICLabel classification. Components are grouped by class (brain
 
 ## Features
 
-- **In-place data scan**: point at a folder of `.bdf` / `.fif` files and process them without copying or moving the originals.
+- **In-place data scan**: point at a folder of `.bdf` / `.fif` / BrainVision (`.vhdr`) files and process them without copying or moving the originals.
 - **Interactive bad-channel detector** with three combined metrics (total power, PSD shape deviation, spatial neighbor correlation).
 - **Filter preview**: tweak bandpass parameters and see the resulting PSD live before committing.
 - **ICA**: fit, classify with ICLabel (optional), pick components to exclude. Progress streamed over WebSocket.
@@ -193,9 +193,11 @@ Now open [http://localhost:3000](http://localhost:3000) in your browser. The fir
 The app does **not** copy your EEG files. It reads them in place from a folder you configure as an "external root".
 
 1. In the UI, open the workspace settings (gear icon).
-2. Add the absolute path to the folder containing your `.bdf` / `.fif` recordings.
+2. Add the absolute path to the folder containing your `.bdf` / `.fif` / `.vhdr` recordings.
 3. Click "Scan". Sessions detected from filenames (e.g. `SUBJ01_REST_D1.bdf`) appear in the sidebar.
 4. Pick a session and start preprocessing.
+
+BrainVision recordings are also recognized when laid out as `{GROUP}-Pre-rest/` and `{GROUP}-Post-rest/` folders with files such as `016pre-rest.vhdr`. That one becomes subject `{GROUP}016`; pre maps to `D1` and post to `D2`. Headers whose `.eeg` file is missing are skipped and listed after the scan. Each group is its own cohort in the stats page, separate from the `D1`/`D2`-named files (`main`), because recordings made with different caps can't be pooled edge by edge.
 
 Anything the app writes (event log, intermediate snapshots, exports) goes under `data/sessions/{id}/` inside the repo. The original files are never modified.
 
