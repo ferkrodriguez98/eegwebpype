@@ -48,7 +48,7 @@ export default function BatchPage() {
     if (selected.size === 0) return;
     const recipe: BatchRecipe = {
       steps: [
-        { op: "set_montage", params: { montage: "biosemi128" } },
+        { op: "set_montage", params: { montage: "auto" } },
         { op: "filter", params: { l_freq: 0.5, h_freq: 47, l_trans: 0.4, h_trans: 1.5 } },
       ],
       auto_detect_bads: true,

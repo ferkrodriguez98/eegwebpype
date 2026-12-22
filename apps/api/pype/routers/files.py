@@ -18,7 +18,10 @@ async def upload(file: UploadFile) -> dict[str, str]:
         raise HTTPException(status_code=400, detail="missing filename")
     suffix = file.filename.lower()
     if not (suffix.endswith(".bdf") or suffix.endswith(".fif")):
-        raise HTTPException(status_code=400, detail="only .bdf or .fif accepted")
+        raise HTTPException(
+            status_code=400,
+            detail="only .bdf or .fif accepted; read BrainVision recordings from an external root",
+        )
     if parse_filename(file.filename) is None:
         raise HTTPException(
             status_code=400,

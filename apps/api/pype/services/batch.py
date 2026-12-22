@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from pype.schemas.events import EventInput
 from pype.services.bad_detector import detect_bad_channels
+from pype.services.montage_detect import detect_montage
 from pype.services.sessions import (
     append_event_and_save,
     get_or_create_state,
@@ -65,7 +66,14 @@ def run_batch(session_ids: list[str], recipe: BatchRecipe) -> BatchRunResult:
         bads_marked = 0
         try:
             for step in recipe.steps:
-                payload = EventInput(op=step.op, params=step.params)
+                params: dict[str, Any] = dict(step.params)
+                if step.op == "set_montage" and params.get("montage") == "auto":
+                    # One batch can mix caps, so resolve it per recording.
+                    montage = detect_montage(state.metadata.channel_names)
+                    if montage is None:
+                        raise ValueError("no known montage matches the channel names")
+                    params["montage"] = montage
+                payload = EventInput(op=step.op, params=params)
                 append_event_and_save(sid, payload)
                 appended += 1
 

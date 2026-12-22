@@ -36,8 +36,8 @@ export function ExternalRoots() {
       </summary>
       <div className="mt-3 flex flex-col gap-2">
         <p className="text-xs text-zinc-500">
-          absolute paths to folders containing .bdf files you want to read in place. one per line.
-          files inside these folders are read-only — pype never modifies them.
+          absolute paths to folders with .bdf, .fif or BrainVision (.vhdr) recordings to read in
+          place. one per line. files inside these folders are read-only — pype never modifies them.
         </p>
         <textarea
           value={draft}

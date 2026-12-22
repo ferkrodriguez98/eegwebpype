@@ -56,13 +56,26 @@ export default function HomePage() {
           stats
         </Link>
         <span className="text-xs text-zinc-500">
-          .bdf/.fif under{" "}
+          .bdf/.fif/.vhdr under{" "}
           <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono">data/sources/</code> +
           configured external roots
         </span>
       </div>
 
       <ExternalRoots />
+
+      {ws.data && ws.data.skipped.length > 0 && (
+        <details className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-4">
+          <summary className="cursor-pointer text-sm text-amber-300">
+            {ws.data.skipped.length} recordings skipped in the last scan
+          </summary>
+          <ul className="mt-3 flex flex-col gap-1 font-mono text-xs text-zinc-400">
+            {ws.data.skipped.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {ws.data?.sessions.map((s) => {

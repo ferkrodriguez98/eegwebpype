@@ -78,9 +78,14 @@ class SessionRef(BaseModel):
     last_opened: datetime | None
     source_file: str
     has_export: bool = False
+    # Recordings from different cohorts can use different caps, so cohort-level
+    # statistics never pool them implicitly.
+    cohort: str = "main"
 
 
 class Workspace(BaseModel):
     version: Literal[1] = 1
     data_root: str
     sessions: list[SessionRef]
+    # Recognized recordings left out of the last scan, with the reason.
+    skipped: list[str] = Field(default_factory=lambda: [])

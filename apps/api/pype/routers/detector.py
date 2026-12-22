@@ -48,10 +48,10 @@ def post_detect_bad(
     # overwrite the historical detection captured right after filtering.
     # (This is exactly what happened when the button was clicked on a
     # finished session and the count dropped — guard against it.)
-    _CLEANING_OPS = {"interpolate_bads", "apply_ica", "set_reference", "epoch", "reject_epochs"}
+    cleaning_ops = {"interpolate_bads", "apply_ica", "set_reference", "epoch", "reject_epochs"}
     try:
         state = get_or_create_state(sid)
-        already_cleaned = any(ev.op in _CLEANING_OPS for ev in state.events)
+        already_cleaned = any(ev.op in cleaning_ops for ev in state.events)
         if already_cleaned:
             # Session is past the detection stage — return the fresh result
             # for display but leave the persisted historical detection intact.

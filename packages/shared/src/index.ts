@@ -19,13 +19,17 @@ export type SessionRef = {
   last_opened: string | null;
   source_file: string;
   has_export: boolean;
+  cohort: string;
 };
 
 export type Workspace = {
   version: 1;
   data_root: string;
   sessions: SessionRef[];
+  skipped: string[];
 };
+
+export type Cohort = { name: string; n_paired: number };
 
 export type SessionMetadata = {
   sfreq_original: number;
