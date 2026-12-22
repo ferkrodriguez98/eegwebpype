@@ -4,6 +4,7 @@ import { ExternalRoots } from "@/components/ExternalRoots";
 import { HealthCheck } from "@/components/HealthCheck";
 import { api } from "@/lib/api/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 
 export default function HomePage() {
@@ -48,6 +49,12 @@ export default function HomePage() {
         >
           batch
         </Link>
+        <Link
+          href="/stats"
+          className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm hover:bg-zinc-800"
+        >
+          stats
+        </Link>
         <span className="text-xs text-zinc-500">
           .bdf/.fif under{" "}
           <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono">data/sources/</code> +
@@ -71,7 +78,15 @@ export default function HomePage() {
                   <span className="font-mono text-lg">{s.subject}</span>
                   <span className="rounded bg-zinc-800 px-2 py-0.5 text-xs">{s.session}</span>
                 </div>
-                <div className="mt-2 text-xs text-zinc-500">{s.status}</div>
+                <div className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
+                  <span>{s.status}</span>
+                  {s.has_export && (
+                    <span className="inline-flex items-center gap-1 rounded bg-emerald-950 px-1.5 py-0.5 text-emerald-400">
+                      <CheckCircle2 className="h-3 w-3" />
+                      clean export
+                    </span>
+                  )}
+                </div>
               </Link>
               {canCompare && (
                 <Link

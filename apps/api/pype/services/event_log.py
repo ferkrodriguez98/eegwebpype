@@ -203,8 +203,17 @@ def replay_log(state: SessionState, snapshots_dir: Path | None = None) -> BaseRa
         if state.events and state.events[0].op == "load":
             start_index = max(start_index, 1)
 
-    for ev in state.events[start_index:]:
-        raw = apply_event(raw, ev)
+    pending = state.events[start_index:]
+    # Copy ONLY when there are events left to apply: load_raw is lru_cached
+    # and apply_event mutates in place (resample/drop), so mutating the shared
+    # cached object would poison every later replay — including reset, which
+    # would then never return to the crude 2048 Hz / 137-channel recording.
+    # When the snapshot already covers everything, there's nothing to mutate,
+    # so we hand back the cached raw as-is and skip the (expensive) deep copy.
+    if pending:
+        raw = raw.copy()
+        for ev in pending:
+            raw = apply_event(raw, ev)
 
     return raw
 

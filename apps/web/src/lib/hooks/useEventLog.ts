@@ -22,6 +22,10 @@ export function useSession(id: string) {
  * Called after any append or undo so the UI reflects the new state. */
 function invalidateDerivedQueries(qc: QueryClient, id: string) {
   qc.invalidateQueries({ queryKey: ["signal", id] });
+  // The TimeScroller's overview query is keyed separately and cached with an
+  // infinite staleTime, so it must be invalidated explicitly — otherwise
+  // dropped channels (EXG/Status) linger in the viewer after the drop.
+  qc.invalidateQueries({ queryKey: ["signal-overview", id] });
   qc.invalidateQueries({ queryKey: ["psd", id] });
   qc.invalidateQueries({ queryKey: ["psd-preview", id] });
   qc.invalidateQueries({ queryKey: ["topomap", id] });
@@ -56,7 +60,7 @@ export function useUndo(id: string) {
   });
 }
 
-/** Wipe the session back to its initial state (load + auto-montage).
+/** Wipe the session back to its raw initial state (load only).
  * Snapshots and the entire event log are deleted on the server. */
 export function useResetSession(id: string) {
   const qc = useQueryClient();
@@ -65,6 +69,9 @@ export function useResetSession(id: string) {
     onSuccess: (data: SessionState) => {
       qc.setQueryData(["session", id], data);
       invalidateDerivedQueries(qc, id);
+      // The reset also wipes the clean export, so the home's "clean export"
+      // badge (derived from the workspace listing) must refresh.
+      qc.invalidateQueries({ queryKey: ["workspace"] });
     },
   });
 }

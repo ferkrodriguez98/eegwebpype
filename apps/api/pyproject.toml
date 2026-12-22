@@ -12,6 +12,13 @@ dependencies = [
     "uvicorn[standard]>=0.34.0",
     "pydantic>=2.10.5",
     "mne>=1.9.0",
+    # Connectivity lives in a separate package (removed from MNE core ~2021).
+    # Provides wPLI/PLI/coherence via spectral_connectivity_epochs. AECc, JPE
+    # and MST are implemented locally on top of it (see services/connectivity).
+    "mne-connectivity>=0.7.0",
+    # Picard ICA: same model as extended-infomax but converges in a fraction
+    # of the iterations. Required for the default ICA method=picard.
+    "python-picard>=0.7",
     "numpy>=2.2.0",
     "scipy>=1.15.0",
     "pyarrow>=20.0.0",

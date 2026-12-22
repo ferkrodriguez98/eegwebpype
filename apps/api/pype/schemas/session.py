@@ -28,6 +28,33 @@ class Snapshot(BaseModel):
     created_at: datetime
 
 
+class ChannelDetectionRecord(BaseModel):
+    """One channel flagged by the bad-channel detector, with its metrics.
+    Mirrors `ChannelDetection` from bad_detector but lives in the session
+    state so the 'detected' table can be shown on reopen exactly as it was
+    when the detector ran — no recompute over already-cleaned data."""
+
+    channel: str
+    reasons: list[str]
+    pot_z: float
+    shape_dev_db: float
+    neighbor_corr: float
+
+
+class BadDetectionResult(BaseModel):
+    """Persisted result of the bad-channel detector, captured at the point
+    in the pipeline where it was run (after filter, before interpolation).
+    Re-running over the final state would compute different numbers; this is
+    the historical view a reviewer should see."""
+
+    detections: list[ChannelDetectionRecord]
+    threshold_pot_z: float
+    threshold_shape_db: float
+    threshold_neighbor_corr: float
+    ran_after_event: str | None = None
+    created_at: datetime
+
+
 class SessionState(BaseModel):
     id: str
     subject: str
@@ -38,6 +65,9 @@ class SessionState(BaseModel):
     events: list[Event]
     snapshots: list[Snapshot] = Field(default_factory=lambda: [])
     metadata: SessionMetadata
+    # Persisted detector output (if auto-detect has been run). Lets the UI
+    # show the original 'detected' table on reopen instead of recomputing.
+    bad_detection: BadDetectionResult | None = None
 
 
 class SessionRef(BaseModel):
@@ -47,6 +77,7 @@ class SessionRef(BaseModel):
     status: SessionStatus
     last_opened: datetime | None
     source_file: str
+    has_export: bool = False
 
 
 class Workspace(BaseModel):

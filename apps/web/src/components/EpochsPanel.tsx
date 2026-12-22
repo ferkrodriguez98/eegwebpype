@@ -7,7 +7,7 @@ import { usePersistedState } from "@/lib/hooks/usePersistedState";
 import type { EpochsMatrix } from "@eegwebpype/shared";
 import { useQuery } from "@tanstack/react-query";
 import { interpolateInferno } from "d3-scale-chromatic";
-import { Check, Grid3x3, RefreshCw, X } from "lucide-react";
+import { Check, Eraser, Grid3x3, RefreshCw, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
 export function EpochsPanel({ sessionId }: { sessionId: string }) {
@@ -28,16 +28,20 @@ export function EpochsPanel({ sessionId }: { sessionId: string }) {
     queryFn: () => api.epochs(sessionId, length),
   });
 
-  const onCommit = () => {
+  const onCommit = async () => {
     if (!epochs.data) return;
-    append.mutate({
+    // Two events, but they MUST be sequential: the second (reject_epochs)
+    // refers to the epochs created by the first. Firing both mutations at
+    // once races the append-only log and can interleave / reorder the
+    // writes. Await the first before sending the second.
+    await append.mutateAsync({
       op: "epoch",
       params: { length_seconds: length, overlap: 0, detrend: 1 },
     });
     const auto = new Set<number>(epochs.data.rejected_indices);
     const all = new Set<number>([...auto, ...manualReject]);
     if (all.size > 0) {
-      append.mutate({
+      await append.mutateAsync({
         op: "reject_epochs",
         params: { indices: Array.from(all), reason: "manual" },
       });
@@ -84,12 +88,22 @@ export function EpochsPanel({ sessionId }: { sessionId: string }) {
         </button>
         <button
           type="button"
-          onClick={onCommit}
+          onClick={() => setManualReject(() => new Set())}
+          disabled={manualReject.size === 0}
+          title="Clear all manual epoch rejections"
+          className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs hover:bg-zinc-800 disabled:opacity-40"
+        >
+          <Eraser size={14} />
+          clear manual ({manualReject.size})
+        </button>
+        <button
+          type="button"
+          onClick={() => void onCommit()}
           disabled={!epochs.data || append.isPending}
           className="ml-auto flex items-center gap-1.5 rounded border border-emerald-700 bg-emerald-900/40 px-3 py-1.5 text-xs text-emerald-100 hover:bg-emerald-800/60 disabled:opacity-40"
         >
           <Grid3x3 size={14} />
-          commit epochs
+          create epochs
         </button>
       </div>
 

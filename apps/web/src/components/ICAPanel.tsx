@@ -5,10 +5,44 @@ import { api } from "@/lib/api/client";
 import { setBusyProgress } from "@/lib/busy";
 import { useAppendEvent } from "@/lib/hooks/useEventLog";
 import { usePersistedState } from "@/lib/hooks/usePersistedState";
-import type { ICAComponent } from "@eegwebpype/shared";
+import type { ICAComponent, SessionState } from "@eegwebpype/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Brain, Eye, Heart, HelpCircle, Loader2, Play, Wand2, Zap } from "lucide-react";
 import { useMemo, useState } from "react";
+
+/** Did this session already have an ICA fitted? The event log on disk is
+ * the source of truth — not localStorage — so a session processed
+ * elsewhere (batch, API, another browser) still shows its fitted
+ * components when reopened here. */
+function hasFitFromState(state: SessionState | undefined): boolean {
+  if (!state) return false;
+  return state.events.some((ev) => ev.op === "fit_ica");
+}
+
+/** n_components from the most recent fit_ica event, if any. Lets the panel
+ * preselect the count that was actually used. */
+function fittedNFromState(state: SessionState | undefined): number | null {
+  if (!state) return null;
+  let n: number | null = null;
+  for (const ev of state.events) {
+    if (ev.op === "fit_ica") n = ev.params.n_components;
+  }
+  return n;
+}
+
+/** Components already excluded on disk, accumulated across every
+ * exclude_ica event in order. This is what the user committed — the
+ * cards for these indices should show as excluded when reopening. */
+function excludedFromState(state: SessionState | undefined): number[] {
+  if (!state) return [];
+  const set = new Set<number>();
+  for (const ev of state.events) {
+    if (ev.op === "exclude_ica") {
+      for (const c of ev.params.components) set.add(c);
+    }
+  }
+  return Array.from(set);
+}
 
 const LABEL_ICON: Record<string, typeof Brain> = {
   brain: Brain,
@@ -125,6 +159,46 @@ const LABEL_ORDER = [
   "unknown",
 ];
 
+// Help-modal rows: class label (matches LABEL_STYLE/LABEL_ICON so the badge
+// looks exactly like the ones on the cards), the action, and a one-line cue.
+const CLASS_HELP: { label: string; action: "keep" | "exclude" | "look"; desc: string }[] = [
+  {
+    label: "brain",
+    action: "keep",
+    desc: "Genuine neural activity — broad, smooth dipolar scalp map, continuous EEG-like trace.",
+  },
+  {
+    label: "eye blink",
+    action: "exclude",
+    desc: "Ocular — strong frontal topography, slow high-amplitude deflections.",
+  },
+  {
+    label: "muscle artifact",
+    action: "exclude",
+    desc: "EMG — focused at temporal/edge channels, bursty high-frequency activity.",
+  },
+  {
+    label: "heart beat",
+    action: "exclude",
+    desc: "Cardiac (ECG) — broad diagonal gradient, regular QRS-like rhythm.",
+  },
+  {
+    label: "line noise",
+    action: "exclude",
+    desc: "50 Hz mains — dense, constant high-frequency trace.",
+  },
+  {
+    label: "channel noise",
+    action: "exclude",
+    desc: "Single bad electrode — sharp focal hot-spot, isolated spikes.",
+  },
+  {
+    label: "other",
+    action: "look",
+    desc: "Unclear / mixed. Usually kept unless it clearly looks like an artifact.",
+  },
+];
+
 function compareLabels(a: string, b: string): number {
   const ia = LABEL_ORDER.indexOf(a.toLowerCase());
   const ib = LABEL_ORDER.indexOf(b.toLowerCase());
@@ -217,7 +291,7 @@ function ComponentCard({
             className="h-full rounded-full"
             style={{
               width: `${Math.max(0, Math.min(100, probPct))}%`,
-              backgroundColor: probabilityColor(probPct),
+              backgroundColor: probabilityColor(probPct, comp.label),
             }}
           />
         </div>
@@ -263,15 +337,43 @@ function PlaceholderCard({ index, working }: { index: number; working?: boolean 
   );
 }
 
-/** Inline hex for the probability bar fill, by confidence band.
- * Using `style={{ backgroundColor }}` instead of a Tailwind class so
- * the colour applies regardless of JIT class detection / browser CSS
- * caching after recent edits. Tones match emerald-500 / amber-500 /
- * rose-500 from the Tailwind palette. */
-function probabilityColor(pct: number): string {
-  if (pct >= 80) return "#10b981"; // emerald-500
-  if (pct >= 50) return "#f59e0b"; // amber-500
-  return "#f43f5e"; // rose-500
+// Artifact ICLabel classes — these are the ones we EXCLUDE. Anything else
+// (brain, other) is signal we KEEP.
+const _ARTIFACT_LABELS = new Set([
+  "eye",
+  "eye blink",
+  "muscle",
+  "muscle artifact",
+  "heart",
+  "heart beat",
+  "line noise",
+  "channel noise",
+]);
+
+/** Inline hex for the probability bar fill. The colour matches exactly what
+ * "auto-mark bad" would do, so red literally means "this gets excluded":
+ *   - The 40–70% band is ALWAYS amber (uncertain — look at it), any class.
+ *   - Artifact class (eye/muscle/heart/line/channel noise): red at ≥70%
+ *     (confident artifact → excluded), amber below.
+ *   - Brain/other: red at ≤40% (so uncertain it's probably not brain →
+ *     flagged), green at ≥70% (confident signal → kept), amber in between.
+ * Using `style={{ backgroundColor }}` (not a Tailwind class) so the colour
+ * applies regardless of JIT class detection. */
+const _AMBER = "#f59e0b"; // amber-500 — uncertain, look at it
+const _RED = "#f43f5e"; // rose-500 — will be excluded
+const _GREEN = "#10b981"; // emerald-500 — will be kept
+
+function probabilityColor(pct: number, label: string): string {
+  // Uncertain band is amber for every class.
+  if (pct > 40 && pct < 70) return _AMBER;
+  const isArtifact = _ARTIFACT_LABELS.has(label.toLowerCase());
+  if (isArtifact) {
+    // Artifact: confident (≥70%) → excluded (red); low (≤40%) → unsure (amber).
+    return pct >= 70 ? _RED : _AMBER;
+  }
+  // Brain / other: very low confidence (≤40%) → flagged (red); high (≥70%) →
+  // kept (green).
+  return pct <= 40 ? _RED : _GREEN;
 }
 
 function ComponentGroups({
@@ -360,31 +462,53 @@ function ComponentGroups({
   );
 }
 
-export function ICAPanel({ sessionId }: { sessionId: string }) {
+export function ICAPanel({
+  sessionId,
+  state,
+}: {
+  sessionId: string;
+  state: SessionState | undefined;
+}) {
   const qc = useQueryClient();
   const append = useAppendEvent(sessionId);
 
-  // Three pieces of UI state are persisted to localStorage so they
-  // survive page reloads (we don't have a DB for transactional UI
-  // selections — only the event log lives on disk):
-  //   - `n`: chosen n_components for the next fit
-  //   - `excludedArr`: indices marked for exclusion before applying
-  //   - `fitAttempted`: whether the user has fitted at least once
-  const [n, writeN] = usePersistedState<number>(sessionId, "ica-n", 20);
+  // The event log on disk is the source of truth for "what already
+  // happened" — whether an ICA was fitted, with how many components,
+  // and which components were excluded. localStorage is used ONLY for
+  // the ephemeral selection the user is building up before they click
+  // "apply" (and it's seeded from the on-disk exclusions so reopening a
+  // processed session shows its real state, not a blank slate).
+  const fittedOnDisk = useMemo(() => hasFitFromState(state), [state]);
+  const fittedN = useMemo(() => fittedNFromState(state), [state]);
+  const appliedExcluded = useMemo(() => excludedFromState(state), [state]);
+
+  const [nLocal, writeN] = usePersistedState<number>(sessionId, "ica-n", 20);
+  // Prefer the count actually used by the fit on disk.
+  const n = fittedN ?? nLocal;
   const [excludedArr, setExcludedArr] = usePersistedState<number[]>(sessionId, "ica-excluded", []);
-  const excluded = useMemo(() => new Set<number>(excludedArr), [excludedArr]);
+  // The selection shown = union of what's committed on disk and what the
+  // user has toggled locally this session. Committed exclusions always
+  // appear marked; local toggles layer on top.
+  const excluded = useMemo(
+    () => new Set<number>([...appliedExcluded, ...excludedArr]),
+    [appliedExcluded, excludedArr],
+  );
   const setExcluded = (updater: (prev: Set<number>) => Set<number>) => {
-    setExcludedArr((curr) => Array.from(updater(new Set(curr))));
+    setExcludedArr((curr) => Array.from(updater(new Set([...appliedExcluded, ...curr]))));
   };
-  const [fitAttempted, setFitAttempted] = usePersistedState<boolean>(
+  // A fit counts as attempted if either this browser ran one, or the
+  // event log shows one — so components load on reopen regardless.
+  const [fitAttemptedLocal, setFitAttempted] = usePersistedState<boolean>(
     sessionId,
     "ica-fit-attempted",
     false,
   );
+  const fitAttempted = fitAttemptedLocal || fittedOnDisk;
 
   // Pending n_components value while the confirmation modal is open.
   // Null when no confirmation is in progress.
   const [pendingN, setPendingN] = useState<number | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const confirmNChange = () => {
     if (pendingN == null) return;
@@ -456,6 +580,25 @@ export function ICAPanel({ sessionId }: { sessionId: string }) {
     });
   };
 
+  // Auto-select components for exclusion by ICLabel class + confidence:
+  //   - artifact classes (eye/muscle/heart/line/channel noise) with prob
+  //     >= 70%  → mark (confident artifact, drop it)
+  //   - brain with prob <= 40% → mark (so unsure it's probably not brain;
+  //     surface it for review)
+  //   - everything else (confident brain/other, low-confidence artifact)
+  //     → leave for the human to look at.
+  // This only fills the selection; nothing is applied until "apply exclude".
+  const onAutoMark = () => {
+    const comps = components.data?.components ?? [];
+    const auto = new Set<number>();
+    for (const c of comps) {
+      const isArtifact = _ARTIFACT_LABELS.has(c.label.toLowerCase());
+      if (isArtifact && c.prob >= 0.7) auto.add(c.index);
+      else if (c.label.toLowerCase() === "brain" && c.prob <= 0.4) auto.add(c.index);
+    }
+    setExcluded((prev) => new Set([...prev, ...auto]));
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -481,12 +624,29 @@ export function ICAPanel({ sessionId }: { sessionId: string }) {
         </button>
         <button
           type="button"
+          onClick={onAutoMark}
+          disabled={!components.data || append.isPending}
+          title="Select artifact components (≥70%) and very-low-confidence brain (≤40%) for exclusion"
+          className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs hover:bg-zinc-800 disabled:opacity-40"
+        >
+          <Wand2 size={14} />
+          auto-mark bad
+        </button>
+        <button
+          type="button"
           onClick={onApply}
           disabled={excluded.size === 0 || append.isPending}
           className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs hover:bg-zinc-800 disabled:opacity-40"
         >
-          <Wand2 size={14} />
           apply exclude ({excluded.size})
+        </button>
+        <button
+          type="button"
+          onClick={() => setHelpOpen(true)}
+          className="ml-auto flex items-center gap-1 rounded border border-zinc-800 px-2 py-1 text-[10px] text-zinc-400 hover:text-zinc-200"
+        >
+          <HelpCircle size={11} />
+          what is this?
         </button>
         {fit.error && <span className="text-xs text-red-400">{String(fit.error)}</span>}
       </div>
@@ -566,6 +726,69 @@ export function ICAPanel({ sessionId }: { sessionId: string }) {
             >
               discard fit & change
             </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        title="ICA components — what each class means"
+        maxWidthClass="max-w-2xl"
+        fitContent
+      >
+        <div className="flex flex-col gap-4 text-sm text-zinc-300">
+          <p className="leading-relaxed text-zinc-400">
+            ICA splits the recording into independent components. ICLabel assigns each one a class
+            and a confidence (the prob bar). You keep the brain components and exclude the artifact
+            ones.
+          </p>
+
+          {/* Real table so the badge / action / description columns line up. */}
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-zinc-800 border-b text-[10px] uppercase tracking-wider text-zinc-500">
+                <th className="py-2 pr-3 font-medium">class</th>
+                <th className="py-2 pr-3 font-medium">action</th>
+                <th className="py-2 font-medium">what it looks like</th>
+              </tr>
+            </thead>
+            <tbody>
+              {CLASS_HELP.map((row) => {
+                const Icon = labelIcon(row.label);
+                const style = labelStyle(row.label);
+                const actionColor =
+                  row.action === "keep"
+                    ? "text-emerald-400"
+                    : row.action === "exclude"
+                      ? "text-rose-400"
+                      : "text-zinc-500";
+                return (
+                  <tr key={row.label} className="border-zinc-800/60 border-b align-middle">
+                    <td className="py-2.5 pr-3">
+                      <span
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] ${style.badge}`}
+                      >
+                        <Icon size={10} />
+                        {row.label}
+                      </span>
+                    </td>
+                    <td className={`py-2.5 pr-3 text-[11px] font-medium uppercase ${actionColor}`}>
+                      {row.action}
+                    </td>
+                    <td className="py-2.5 text-[13px] leading-snug text-zinc-300">{row.desc}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div className="rounded border border-zinc-800 bg-zinc-950 p-3 text-[12px] leading-relaxed text-zinc-400">
+            <b className="text-zinc-200">auto-mark bad</b> selects for exclusion: artifacts with
+            confidence <span className="font-mono text-zinc-200">≥ 70%</span>, plus brain components
+            with confidence <span className="font-mono text-zinc-200">≤ 40%</span> (so uncertain
+            they probably aren't brain). It only fills the selection — nothing is removed until you
+            press <b className="text-zinc-200">apply exclude</b>.
           </div>
         </div>
       </Modal>

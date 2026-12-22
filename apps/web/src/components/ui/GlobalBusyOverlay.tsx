@@ -111,13 +111,18 @@ export function GlobalBusyOverlay({ minDelayMs = 250 }: Props) {
             </span>
           )}
         </div>
-        <div className="h-1 w-full overflow-hidden rounded bg-zinc-900">
-          <div
-            className="h-full bg-emerald-500 transition-[width] duration-200"
-            style={{
-              width: fraction !== undefined ? `${Math.max(0, Math.min(1, fraction)) * 100}%` : "0%",
-            }}
-          />
+        <div className="relative h-1 w-full overflow-hidden rounded bg-zinc-900">
+          {fraction !== undefined ? (
+            <div
+              className="h-full bg-emerald-500 transition-[width] duration-200"
+              style={{ width: `${Math.max(0, Math.min(1, fraction)) * 100}%` }}
+            />
+          ) : (
+            // Indeterminate: a sliver slides across while a phase with no
+            // measurable progress runs (e.g. picard ICA fit, which converges
+            // too fast and without per-iteration logs to estimate a fraction).
+            <div className="absolute inset-y-0 w-1/3 animate-[shimmer_1.4s_linear_infinite] rounded bg-emerald-500/60" />
+          )}
         </div>
         {/* Fixed-height footer slot: 32px tall holds either caption text
          * or the OK button without changing the card's overall height. */}

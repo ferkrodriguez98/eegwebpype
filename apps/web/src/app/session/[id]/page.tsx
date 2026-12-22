@@ -23,10 +23,13 @@ import {
   useUndo,
   useUndoShortcut,
 } from "@/lib/hooks/useEventLog";
-import type { SessionState } from "@eegwebpype/shared";
+import type { SessionId, SessionState } from "@eegwebpype/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   Filter,
@@ -52,10 +55,12 @@ function badsFromState(state: SessionState | undefined): Set<string> {
 
 type ParamsP = Promise<{ id: string }>;
 
+// Tab order follows the real pipeline: filter the signal first, then detect
+// bad channels on the filtered data, then ICA, cleanup, epoching, export.
 const TABS = [
   { id: "overview", label: "overview", Icon: Eye },
-  { id: "bad-channels", label: "bad channels", Icon: Activity },
   { id: "filter", label: "filter", Icon: Filter },
+  { id: "bad-channels", label: "bad channels", Icon: Activity },
   { id: "ica", label: "ICA", Icon: Sparkles },
   { id: "cleanup", label: "cleanup", Icon: Scissors },
   { id: "epochs", label: "epochs", Icon: Layers },
@@ -69,6 +74,27 @@ export default function SessionPage({ params }: { params: ParamsP }) {
   const undo = useUndo(id);
   const reset = useResetSession(id);
   useUndoShortcut(() => undo.mutate());
+
+  // Prev/next session navigation, using the workspace's ordered session
+  // list (sorted by id on the server). Lets the user step through sessions
+  // from the header without going back to the workspace.
+  const workspace = useQuery({ queryKey: ["workspace"], queryFn: () => api.workspace() });
+  const sessionIds: SessionId[] = useMemo(
+    () => (workspace.data?.sessions ?? []).map((s) => s.id),
+    [workspace.data],
+  );
+  const curIdx = sessionIds.indexOf(id as SessionId);
+  const prevId = curIdx > 0 ? sessionIds[curIdx - 1] : null;
+  const nextId = curIdx >= 0 && curIdx < sessionIds.length - 1 ? sessionIds[curIdx + 1] : null;
+
+  // Show a "compare" shortcut only when this subject has BOTH D1 and D2 in
+  // the workspace (otherwise there's nothing to compare).
+  const subject = (workspace.data?.sessions ?? []).find((s) => s.id === id)?.subject ?? null;
+  const subjectSessions = (workspace.data?.sessions ?? []).filter((s) => s.subject === subject);
+  const hasBothSessions =
+    subject != null &&
+    subjectSessions.some((s) => s.session === "D1") &&
+    subjectSessions.some((s) => s.session === "D2");
 
   const [tab, setTab] = useState<Tab>("overview");
   const [selectedChannel, setSelectedChannel] = useState<string | null>(null);
@@ -242,13 +268,53 @@ export default function SessionPage({ params }: { params: ParamsP }) {
         <Link href="/" className="justify-self-start text-xs text-zinc-500 hover:text-zinc-300">
           ← workspace
         </Link>
-        <h1 className="justify-self-center font-mono text-base">{id}</h1>
+        <div className="flex items-center justify-self-center gap-2">
+          {prevId ? (
+            <Link
+              href={`/session/${prevId}`}
+              title={`previous: ${prevId}`}
+              className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+            >
+              <ChevronLeft size={16} />
+            </Link>
+          ) : (
+            <span className="p-1 text-zinc-700">
+              <ChevronLeft size={16} />
+            </span>
+          )}
+          <h1 className="font-mono text-base">{id}</h1>
+          {nextId ? (
+            <Link
+              href={`/session/${nextId}`}
+              title={`next: ${nextId}`}
+              className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+            >
+              <ChevronRight size={16} />
+            </Link>
+          ) : (
+            <span className="p-1 text-zinc-700">
+              <ChevronRight size={16} />
+            </span>
+          )}
+        </div>
         {session.data ? (
-          <p className="justify-self-end text-xs text-zinc-500">
-            {session.data.metadata.n_channels_current} channels ·{" "}
-            {session.data.metadata.sfreq_current} Hz ·{" "}
-            {session.data.metadata.duration_seconds.toFixed(1)} s
-          </p>
+          <div className="flex items-center justify-self-end gap-3">
+            {hasBothSessions && subject && (
+              <Link
+                href={`/compare/${subject}`}
+                title="compare D1 vs D2"
+                className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
+              >
+                <ArrowLeftRight size={12} />
+                compare
+              </Link>
+            )}
+            <p className="text-xs text-zinc-500">
+              {session.data.metadata.n_channels_current} channels ·{" "}
+              {session.data.metadata.sfreq_current} Hz ·{" "}
+              {session.data.metadata.duration_seconds.toFixed(1)} s
+            </p>
+          </div>
         ) : (
           <span />
         )}
@@ -513,7 +579,7 @@ export default function SessionPage({ params }: { params: ParamsP }) {
 
         {tab === "filter" && <FilterPanel sessionId={id} state={session.data} />}
 
-        {tab === "ica" && <ICAPanel sessionId={id} />}
+        {tab === "ica" && <ICAPanel sessionId={id} state={session.data} />}
 
         {tab === "cleanup" && <CleanupPanel sessionId={id} state={session.data} />}
 

@@ -28,6 +28,9 @@ const REASON_COLOR: Record<DetectorReason, string> = {
 
 type SortKey = "channel" | "pot_z" | "shape_dev_db" | "neighbor_corr";
 
+/** Channels currently flagged bad and NOT yet interpolated. Used for the
+ * live interaction (toggle, topomap overlay): once interpolate_bads runs,
+ * those channels are no longer "bad" — they were repaired. */
 function badsFromState(state: SessionState | undefined): Set<string> {
   if (!state) return new Set();
   const bads = new Set<string>();
@@ -41,6 +44,32 @@ function badsFromState(state: SessionState | undefined): Set<string> {
     }
   }
   return bads;
+}
+
+/** Every channel that was ever marked bad and then interpolated — the
+ * decision history, regardless of whether the pipeline moved on. This is
+ * what a reviewer wants to see when reopening a finished session: the
+ * channels that were judged bad and repaired, not an empty list. */
+function interpolatedBadsFromState(state: SessionState | undefined): Set<string> {
+  if (!state) return new Set();
+  const interpolated = new Set<string>();
+  let pending = new Set<string>();
+  for (const ev of state.events) {
+    if (ev.op === "mark_bad") {
+      for (const c of ev.params.channels) pending.add(c);
+    } else if (ev.op === "unmark_bad") {
+      for (const c of ev.params.channels) pending.delete(c);
+    } else if (ev.op === "interpolate_bads") {
+      for (const c of pending) interpolated.add(c);
+      pending = new Set();
+    }
+  }
+  return interpolated;
+}
+
+function hasInterpolated(state: SessionState | undefined): boolean {
+  if (!state) return false;
+  return state.events.some((ev) => ev.op === "interpolate_bads");
 }
 
 /** Set of channels that were marked by a previous auto-detect run.
@@ -159,7 +188,18 @@ export function BadChannelsPanel({
     },
   });
 
-  const detectData = cachedDetect.data ?? detect.data;
+  // Source of the "detected" table, in priority order:
+  //   1. a fresh manual re-run this session (mutation result)
+  //   2. the tab-survivable React Query cache (re-run earlier this session)
+  //   3. the detector result PERSISTED in the session state — captured when
+  //      the detector was originally run (after filter, before cleaning).
+  // (3) is the key: reopening a finished session shows the table exactly as
+  // it was when the channels were judged, NOT a recompute over data that's
+  // already been interpolated/ICA-cleaned (which would compute different
+  // numbers and mislead the reviewer). Re-running the detector manually
+  // overrides it for this session.
+  const detectData: DetectBadResult | undefined =
+    detect.data ?? cachedDetect.data ?? state?.bad_detection ?? undefined;
   const detections: ChannelDetection[] = detectData?.detections ?? [];
 
   const [sortBy, setSortBy] = useState<SortKey>("shape_dev_db");
@@ -189,6 +229,11 @@ export function BadChannelsPanel({
 
   const bads = useMemo(() => badsFromState(state), [state]);
   const autoMarked = useMemo(() => autoMarkedFromState(state), [state]);
+  // Decision history: channels marked bad and already interpolated. Shown
+  // (read-only) when reopening a finished session so the reviewer sees the
+  // bad-channel decisions instead of an empty "marked" list.
+  const interpolatedBads = useMemo(() => interpolatedBadsFromState(state), [state]);
+  const didInterpolate = useMemo(() => hasInterpolated(state), [state]);
 
   /** Re-run detection. Clear ONLY channels that came from a previous
    * auto-detect run — never the ones the user marked by hand — then
@@ -501,9 +546,7 @@ export function BadChannelsPanel({
 
         <div className="rounded border border-zinc-800 bg-zinc-950 p-3">
           <div className="mb-2 text-xs uppercase tracking-wider text-zinc-500">marked</div>
-          {bads.size === 0 ? (
-            <p className="text-xs text-zinc-600">none marked</p>
-          ) : (
+          {bads.size > 0 ? (
             <ul className="flex flex-wrap gap-1">
               {Array.from(bads).map((ch) => (
                 <li key={ch}>
@@ -519,6 +562,30 @@ export function BadChannelsPanel({
                 </li>
               ))}
             </ul>
+          ) : didInterpolate && interpolatedBads.size > 0 ? (
+            // Pipeline already interpolated: show the channels that were
+            // judged bad and repaired, read-only, so the decision is
+            // visible on reopen instead of "none marked".
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-emerald-600">
+                {interpolatedBads.size} marked bad & interpolated
+              </span>
+              <ul className="flex flex-wrap gap-1">
+                {Array.from(interpolatedBads).map((ch) => (
+                  <li key={ch}>
+                    <span
+                      onMouseEnter={() => onSelect(ch)}
+                      onMouseLeave={() => onSelect(null)}
+                      className="rounded bg-emerald-950 px-2 py-0.5 font-mono text-xs text-emerald-200 ring-1 ring-emerald-900"
+                    >
+                      {ch}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-xs text-zinc-600">none marked</p>
           )}
         </div>
       </div>
@@ -529,7 +596,7 @@ export function BadChannelsPanel({
         </h3>
         <Topomap
           points={topo.data?.points ?? []}
-          badChannels={bads}
+          badChannels={bads.size > 0 ? bads : interpolatedBads}
           highlightedChannel={selected}
           onSelect={onSelect}
         />

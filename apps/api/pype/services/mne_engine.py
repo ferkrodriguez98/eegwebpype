@@ -119,6 +119,36 @@ def compute_psd(
     return data, freqs, names
 
 
+def alpha_peak_snr_db(raw: BaseRaw) -> float | None:
+    """Alpha-peak signal-to-noise ratio (dB) over EEG channels.
+
+    The honest quality read for resting-state EEG: how far the alpha peak
+    (8-12 Hz) rises above the aperiodic 1/f background. The background is a
+    straight-line fit (log-power vs log-frequency) to the flanking bands —
+    theta (4-8 Hz) and low-beta (13-20 Hz) — with the alpha band excluded so
+    the rhythm doesn't bias the floor. Returns the peak alpha power over that
+    fitted background at the peak frequency, in dB. None if the PSD can't be
+    computed or the flanking bands aren't present.
+    """
+    psd, freqs, _names = compute_psd(raw, fmin=2.0, fmax=20.0, picks="eeg")
+    p = np.asarray(psd, dtype=np.float64).mean(axis=0)  # mean over channels
+    f = np.asarray(freqs, dtype=np.float64)
+    alpha = (f >= 8.0) & (f <= 12.0)
+    flank = ((f >= 4.0) & (f < 8.0)) | ((f > 12.0) & (f <= 20.0))
+    if not alpha.any() or flank.sum() < 2:
+        return None
+    logf = np.log10(f)
+    logp = np.log10(p + 1e-30)
+    slope, intercept = np.polyfit(logf[flank], logp[flank], 1)
+    peak_idx = int(np.argmax(p[alpha]))
+    f_peak = float(f[alpha][peak_idx])
+    peak_power = float(p[alpha][peak_idx])
+    bg_power = float(10.0 ** (slope * np.log10(f_peak) + intercept))
+    if bg_power <= 0 or peak_power <= 0:
+        return None
+    return 10.0 * np.log10(peak_power / bg_power)
+
+
 def parse_filename(name: str) -> tuple[str, str] | None:
     """Parse `{SUBJ}_..._D1_REST.bdf` or similar → (subject, session)."""
     stem = Path(name).stem

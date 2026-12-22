@@ -10,13 +10,23 @@ type Props = {
   children: React.ReactNode;
   /** Optional max-width override (Tailwind class name). */
   maxWidthClass?: string;
+  /** When true, the body grows to fit its content (no max-height / scroll).
+   * Use for short, self-contained modals that should never scroll. */
+  fitContent?: boolean;
 };
 
 /** Lightweight modal: backdrop dims the rest of the page, ESC and
  * backdrop click close it. No focus trap or portal — kept simple, since
  * the pages it lives in already use a single dark theme and a single
  * scroll container. */
-export function Modal({ open, onClose, title, children, maxWidthClass = "max-w-lg" }: Props) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  maxWidthClass = "max-w-lg",
+  fitContent = false,
+}: Props) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -66,7 +76,13 @@ export function Modal({ open, onClose, title, children, maxWidthClass = "max-w-l
             <X size={14} />
           </button>
         </div>
-        <div className="max-h-[70vh] overflow-y-auto p-4 text-sm text-zinc-300">{children}</div>
+        <div
+          className={`p-4 text-sm text-zinc-300 ${
+            fitContent ? "" : "max-h-[70vh] overflow-y-auto"
+          }`}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

@@ -216,7 +216,7 @@ export function EventTimeline({
         >
           <p className="text-sm text-zinc-300">
             This deletes every event in the log and any cached snapshots. The session goes back to
-            its initial state (load + auto-detected montage).
+            its raw initial state (only load).
           </p>
           <p className="mt-2 text-xs text-zinc-500">
             Your source recording on disk is never touched.

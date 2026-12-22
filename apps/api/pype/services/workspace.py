@@ -21,12 +21,24 @@ def session_id(subject: str, session: str) -> str:
     return f"{subject}_{session}"
 
 
+def has_clean_export(sid: str) -> bool:
+    """True if a clean-epo.fif export exists on disk for this session.
+
+    Computed fresh from disk so the badge reflects reality even when a
+    session's cached status in workspace.json is stale.
+    """
+    return (SESSIONS_DIR / sid / "exports" / f"{sid}_clean-epo.fif").exists()
+
+
 def load_workspace() -> Workspace:
     ensure_dirs()
     if not WORKSPACE_FILE.exists():
         return Workspace(data_root=str(SOURCES_DIR), sessions=[])
     raw = json.loads(WORKSPACE_FILE.read_text())
-    return Workspace.model_validate(raw)
+    ws = Workspace.model_validate(raw)
+    for s in ws.sessions:
+        s.has_export = has_clean_export(s.id)
+    return ws
 
 
 def save_workspace(ws: Workspace) -> None:

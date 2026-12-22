@@ -2,13 +2,18 @@ import type {
   BatchRecipe,
   BatchRunResult,
   CompareResponse,
+  ConnPrecomputeStarted,
+  ConnProgress,
+  ConnRetest,
   DetectBadResult,
   EpochsMatrix,
   EventInput,
   ExportResult,
   ICAFitResult,
+  MstRetest,
   SessionState,
   SetupSuggestions,
+  SnrRetest,
   TopomapMetric,
   TopomapResponse,
   Workspace,
@@ -124,6 +129,11 @@ export const api = {
     get<EpochsMatrix>(`/api/sessions/${id}/epochs?length=${length}`),
   exportSession: (id: string) => post<ExportResult>(`/api/sessions/${id}/export`),
   compare: (subject: string) => get<CompareResponse>(`/api/compare/${subject}`),
+  snrRetest: () => get<SnrRetest>("/api/stats/snr-retest"),
+  connectivityRetest: () => get<ConnRetest>("/api/stats/connectivity-retest"),
+  connectivityPrecompute: () => post<ConnPrecomputeStarted>("/api/stats/connectivity-precompute"),
+  connectivityProgress: () => get<ConnProgress>("/api/stats/connectivity-progress"),
+  connectivityMstRetest: () => get<MstRetest>("/api/stats/connectivity-mst-retest"),
   runBatch: (session_ids: string[], recipe: BatchRecipe) =>
     post<BatchRunResult>("/api/batch/run", { session_ids, recipe }),
   setupSuggestions: (id: string) => get<SetupSuggestions>(`/api/sessions/${id}/setup`),
@@ -144,7 +154,7 @@ export const api = {
     const wsUrl = `${API_URL.replace(/^http/, "ws")}/ws/sessions/${id}/ica`;
     const params = JSON.stringify({
       n_components: n,
-      method: "extended_infomax",
+      method: "picard",
       random_state: 42,
     });
 

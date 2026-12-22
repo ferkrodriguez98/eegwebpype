@@ -161,7 +161,7 @@ def fit_ica(
     raw: BaseRaw,
     session_dir: Path,
     n_components: int = 25,
-    method: ICAMethod = "extended_infomax",
+    method: ICAMethod = "picard",
     random_state: int = 42,
     progress_cb: Any = None,
 ) -> ICA:
@@ -180,17 +180,27 @@ def fit_ica(
         verbose="ERROR",
     )
 
-    # Initial fitting event — the per-iteration handler will replace
-    # the fraction once MNE emits its first "step N" log.
-    if progress_cb:
-        progress_cb({"phase": "fitting", "fraction": 0.15})
-
     fit_params: dict[str, Any] = {}
     if method == "extended_infomax":
         fit_params = {"extended": True}
         ica_method: str = "infomax"
     else:
         ica_method = method
+
+    # Only infomax emits the per-iteration "step N" logs we sniff for a
+    # progress fraction. Picard/fastica converge in far fewer iterations
+    # and don't log that way, so for those we report an INDETERMINATE
+    # fitting phase (no fraction) and let the UI show a shimmer instead of
+    # a bar frozen at 15%.
+    measurable_progress = ica_method == "infomax"
+
+    # Initial fitting event. For infomax the per-iteration handler will
+    # replace the fraction once MNE emits its first "step N" log.
+    if progress_cb:
+        if measurable_progress:
+            progress_cb({"phase": "fitting", "fraction": 0.15})
+        else:
+            progress_cb({"phase": "fitting"})
 
     # Default `max_iter` for the auto-extended-infomax path is 500.
     # MNE's `max_iter="auto"` resolves to 500 internally for infomax.
@@ -219,7 +229,7 @@ def fit_ica(
     # silence propagation so nothing reaches stderr / the root logger.
     progress_handler: logging.Handler | None = None
     prev_propagate: bool = mne_logger.propagate
-    if progress_cb is not None:
+    if progress_cb is not None and measurable_progress:
         progress_handler = _IterationProgressHandler(fit_max_iter, progress_cb)
         progress_handler.setLevel(logging.INFO)
         mne_logger.addHandler(progress_handler)
@@ -250,6 +260,19 @@ def fit_ica(
         progress_cb({"phase": "done", "fraction": 1.0})
 
     return ica
+
+
+def clear_ica_artifacts(session_dir: Path) -> None:
+    """Delete the persisted ICA model and its cached labels, if present.
+
+    Called on session reset: the fitted ICA describes the recording at the
+    state it was fitted on, so once the event log is wiped it would be stale
+    and must not survive (otherwise the panel loads a model unrelated to the
+    crude raw)."""
+    for p in (_ica_path(session_dir), _ica_labels_path(session_dir)):
+        if p.exists():
+            with contextlib.suppress(OSError):
+                p.unlink()
 
 
 def load_ica(session_dir: Path) -> ICA | None:

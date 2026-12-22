@@ -15,6 +15,7 @@ from pype.routers import (
     ica,
     sessions,
     setup,
+    stats,
     workspace,
 )
 from pype.routers import config as config_router
@@ -38,6 +39,7 @@ app.add_middleware(
 app.include_router(workspace.router)
 app.include_router(batch.router)
 app.include_router(compare.router)
+app.include_router(stats.router)
 app.include_router(sessions.router)
 app.include_router(setup.router)
 app.include_router(events.router)

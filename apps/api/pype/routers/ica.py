@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/sessions", tags=["ica"])
 
 class FitICARequest(BaseModel):
     n_components: int = 25
-    method: str = "extended_infomax"
+    method: str = "picard"
     random_state: int = 42
 
 
@@ -90,7 +90,7 @@ async def ws_fit_ica(websocket: WebSocket, sid: str) -> None:
         print(f"[ws_fit_ica] sid={sid} got params: {params_raw!r}", flush=True)
         params: dict[str, Any] = json.loads(params_raw)
         n_components = int(params.get("n_components", 25))
-        method = str(params.get("method", "extended_infomax"))
+        method = str(params.get("method", "picard"))
         random_state = int(params.get("random_state", 42))
 
         try:

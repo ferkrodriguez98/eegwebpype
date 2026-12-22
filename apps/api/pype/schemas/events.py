@@ -97,7 +97,7 @@ class UnmarkBadEvent(_BaseEvent):
 # F5+ events. Modeled now so the union is stable across phases.
 class FitICAParams(BaseModel):
     n_components: int = Field(gt=0, le=128)
-    method: Literal["fastica", "infomax", "extended_infomax", "picard"] = "extended_infomax"
+    method: Literal["fastica", "infomax", "extended_infomax", "picard"] = "picard"
     random_state: int = 42
 
 

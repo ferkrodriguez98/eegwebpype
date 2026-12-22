@@ -18,6 +18,7 @@ export type SessionRef = {
   status: SessionStatus;
   last_opened: string | null;
   source_file: string;
+  has_export: boolean;
 };
 
 export type Workspace = {
@@ -56,6 +57,19 @@ export type UnmarkBadEvent = EventBase & {
   params: { channels: string[] };
 };
 
+export type FitIcaEvent = EventBase & {
+  op: "fit_ica";
+  params: { n_components: number; method?: string; random_state?: number };
+};
+export type ExcludeIcaEvent = EventBase & {
+  op: "exclude_ica";
+  params: { components: number[]; reason?: string };
+};
+export type ApplyIcaEvent = EventBase & {
+  op: "apply_ica";
+  params: Record<string, never>;
+};
+
 export type InterpolateBadsEvent = EventBase & {
   op: "interpolate_bads";
   params: Record<string, never>;
@@ -85,6 +99,9 @@ export type Event =
   | FilterEvent
   | MarkBadEvent
   | UnmarkBadEvent
+  | FitIcaEvent
+  | ExcludeIcaEvent
+  | ApplyIcaEvent
   | InterpolateBadsEvent
   | SetReferenceEvent
   | EpochEvent
@@ -108,6 +125,18 @@ export type DetectBadResult = {
   threshold_pot_z: number;
   threshold_shape_db: number;
   threshold_neighbor_corr: number;
+};
+
+/** Detector result persisted in the session state, captured when the
+ * detector was run (after filter, before interpolation). Shown on reopen
+ * so the 'detected' table reflects the original run, not a recompute. */
+export type BadDetectionResult = {
+  detections: ChannelDetection[];
+  threshold_pot_z: number;
+  threshold_shape_db: number;
+  threshold_neighbor_corr: number;
+  ran_after_event: string | null;
+  created_at: string;
 };
 
 export type TopomapMetric = "shape_dev" | "power_50hz" | "power_alpha" | "power_gamma";
@@ -147,6 +176,38 @@ export type ExportResult = {
   n_channels: number;
 };
 
+export type SessionSummary = {
+  present: boolean;
+  n_channels: number | null;
+  sfreq: number | null;
+  duration_s: number | null;
+  n_events: number | null;
+  n_bads: number;
+  bads: string[];
+  n_ica_excluded: number;
+  ica_excluded: number[];
+  dropped_external: boolean;
+  resampled: boolean;
+  filtered: boolean;
+  ica_applied: boolean;
+  interpolated: boolean;
+  referenced: boolean;
+  epoched: boolean;
+  n_epochs_rejected: number;
+};
+
+export type BandPower = {
+  band: string;
+  d1_db: number | null;
+  d2_db: number | null;
+};
+
+export type SnrCompare = {
+  d1_db: number | null;
+  d2_db: number | null;
+  delta_db: number | null;
+};
+
 export type CompareResponse = {
   subject: string;
   d1: SessionState | null;
@@ -154,6 +215,87 @@ export type CompareResponse = {
   diff_only_d1: string[];
   diff_only_d2: string[];
   diff_in_both: string[];
+  summary_d1: SessionSummary;
+  summary_d2: SessionSummary;
+  band_power: BandPower[];
+  snr: SnrCompare;
+  psd_correlation: number | null;
+  warnings: string[];
+};
+
+export type SubjectPair = {
+  subject: string;
+  d1_db: number;
+  d2_db: number;
+  diff_db: number;
+};
+
+export type SnrRetest = {
+  metric: string;
+  n: number;
+  n_excluded_unprocessed: number;
+  excluded_subjects: string[];
+  pairs: SubjectPair[];
+  mean_d1: number | null;
+  mean_d2: number | null;
+  mean_diff: number | null;
+  sd_diff: number | null;
+  t: number | null;
+  p_value: number | null;
+  dof: number | null;
+  cohens_d: number | null;
+  significant: boolean | null;
+  icc: number | null;
+  interpretation: string;
+};
+
+export type ConnCell = {
+  metric: string;
+  band: string;
+  median_icc: number | null;
+  frac_reliable: number | null;
+  matrix_r: number | null;
+};
+
+export type ConnRetest = {
+  n: number;
+  n_excluded_unprocessed: number;
+  excluded_subjects: string[];
+  n_pending: number;
+  pending_subjects: string[];
+  n_edges: number | null;
+  cells: ConnCell[];
+  interpretation: string;
+};
+
+export type MstCell = {
+  metric: string;
+  band: string;
+  feature: string;
+  icc: number | null;
+  mean_d1: number | null;
+  mean_d2: number | null;
+};
+
+export type MstRetest = {
+  n: number;
+  n_pending: number;
+  pending_subjects: string[];
+  cells: MstCell[];
+  interpretation: string;
+};
+
+export type ConnPrecomputeStarted = {
+  started: boolean;
+  total_sessions: number;
+  already_cached: number;
+  to_compute: number;
+};
+
+export type ConnProgress = {
+  total_sessions: number;
+  cached_sessions: number;
+  done: boolean;
 };
 
 export type BatchStep = { op: string; params: Record<string, unknown> };
@@ -180,6 +322,8 @@ export type SetupSuggestions = {
   montage_already_applied: boolean;
   suggested_sfreq: number | null;
   sfreq_already_resampled: boolean;
+  non_eeg_channels: string[];
+  non_eeg_already_dropped: boolean;
 };
 
 export type SessionState = {
@@ -192,4 +336,5 @@ export type SessionState = {
   events: Event[];
   snapshots: Record<string, string>[];
   metadata: SessionMetadata;
+  bad_detection?: BadDetectionResult | null;
 };

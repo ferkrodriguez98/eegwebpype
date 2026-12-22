@@ -97,6 +97,8 @@ def test_compare_diff(synthetic_bdf: Path) -> None:
     assert body["diff_only_d1"] == ["Fp1"]
     assert body["diff_only_d2"] == ["C3"]
     assert body["diff_in_both"] == ["F3"]
+    # alpha-peak SNR is computed per session for both D1 and D2
+    assert set(body["snr"]) == {"d1_db", "d2_db", "delta_db"}
 
 
 def test_compare_unknown_subject(synthetic_bdf: Path) -> None:
