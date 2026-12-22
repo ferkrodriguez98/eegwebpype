@@ -248,7 +248,7 @@ def snr_retest(cohort: str | None = None) -> SnrRetest:
     out.icc = _icc_2_1(d1, d2)
 
     if n >= 3 and out.sd_diff and out.sd_diff > 0:
-        ttest_rel: Any = stats.ttest_rel  # pyright: ignore[reportUnknownMemberType]
+        ttest_rel: Any = stats.ttest_rel  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         t_stat, p_value = ttest_rel(d2, d1)
         out.t = float(t_stat)
         out.p_value = float(p_value)
